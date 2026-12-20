@@ -7,3 +7,11 @@
 
 No NAM captures or impulse responses are bundled: the built-in cabinets and rooms are synthesized at runtime.
 The tests use the example models shipped with NeuralAmpModelerCore, fetched at build time.
+
+## Fonts served locally
+
+The Latin WOFF2 files are the unmodified distributions from Fontsource 5.3.1.
+Font licences are included next to the files in app/fonts/.
+
+- JetBrains Mono, 400 and 600, @fontsource/jetbrains-mono, SIL OFL 1.1.
+- Yellowtail, 400, @fontsource/yellowtail, Apache License 2.0.

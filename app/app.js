@@ -1,3 +1,4 @@
+import { validBank, maxAsset, maxBank, prepareBank } from './imports.js';
 // Profondo — UI, state, presets, MIDI wiring
 import { Engine, DIV_NAMES } from './engine.js';
 import { CAB_PRESETS, ROOM_PRESETS } from './irs.js';
@@ -63,13 +64,15 @@ const FACTORY = [
 ];
 
 // ---------------- state ----------------
+const savedBank = LS.get('bank', null);
 const state = {
   p: defaults(),
   models: { amp: null, pedal: null, cab: { id: 'syn-810', name: CAB_PRESETS['syn-810'].name, builtin: true }, room: { id: 'rev-studio', name: ROOM_PRESETS['rev-studio'].name, builtin: true } },
-  bank: LS.get('bank', null) || FACTORY.map(factoryPreset),
+  bank: validBank(savedBank) ? savedBank : FACTORY.map(factoryPreset),
   board: [],
   cur: LS.get('cur', 0), dirty: false, learn: false, tunerOpen: false,
 };
+if (!Number.isSafeInteger(state.cur) || state.cur < 0 || state.cur >= state.bank.length) state.cur = 0;
 let engine = null, started = false;
 function factoryPreset(f) { const pr = { name: f.name, params: f.params, board: f.board, amp: null, cab: f.cab || 'syn-810', room: f.room || 'rev-studio' }; if (f.board) { const n = normalizePreset(pr); pr.board = n.board; pr.params = n.params; pr.pedals = {}; } return pr; }
 // v0.1 shipped "Clean DI" with the amp left on: fix stored copies that never set it
@@ -267,6 +270,7 @@ async function importFiles(entries, slot) {
   const list = entries.filter((e) => NAM_RE.test(e.file.name) || IR_RE.test(e.file.name))
     .sort((x, y) => natural.compare(x.path || x.file.name, y.path || y.file.name));
   if (!list.length) return toast(!slot ? 'No .nam / IR files found' : want === 'nam' ? 'No .nam files found' : 'No .wav / .aif / .flac files found');
+  if (list.some(({ file }) => file.size > maxAsset)) return toast('Choose model and IR files up to 64 MiB each');
   if (!persistAsked && navigator.storage?.persist) { persistAsked = true; navigator.storage.persist().catch(() => {}); }
   let added = 0, dup = 0, bad = 0, first = null; const many = list.length > 1;
   for (let i = 0; i < list.length; i++) {
@@ -280,7 +284,7 @@ async function importFiles(entries, slot) {
       let item;
       if (isNam) {
         let json; try { json = JSON.parse(new TextDecoder().decode(bytes)); } catch { bad++; continue; }
-        if (!json || !json.architecture) { bad++; continue; }
+        if (typeof json?.architecture !== 'string' || !json.architecture.trim()) { bad++; continue; }
         const d = namDescription(json, file.name);
         item = { id, kind: 'nam', name: d.name, file: file.name, folder, desc: d, added: Date.now() + i };
       } else item = { id, kind: 'ir', name: file.name.replace(IR_RE, ''), file: file.name, folder, added: Date.now() + i };
@@ -738,17 +742,20 @@ function openPresets() {
     fi.onchange = async () => {
       const f = fi.files[0]; fi.value = ''; if (!f) return;
       try {
-        const j = JSON.parse(await f.text()); if (j.app !== 'profondo') throw new Error('not a Profondo bank');
-        for (const [id, it] of Object.entries(j.files || {})) await Library.put({ ...it, id, bytes: unb64(it.bytes) });
+        if (f.size > maxBank) throw new Error('Choose a preset bank up to 256 MiB');
+        const j = JSON.parse(await f.text());
+        const items = await prepareBank(j);
         const replace = confirm('Replace the current bank? (Cancel = append)');
-        state.bank = replace ? j.bank : state.bank.concat(j.bank); saveBank(); render(); preloadBankModels(); toast(`Imported ${j.bank.length} presets`);
+        await Library.addMissing(items);
+        state.bank = replace ? j.bank : state.bank.concat(j.bank);
+        if (replace) { state.cur = 0; LS.set('cur', 0); }
+        saveBank(); renderPresetName(); render(); preloadBankModels(); toast(`Imported ${j.bank.length} presets`);
       } catch (e) { toast('Import failed: ' + e.message); }
     };
     fi.click();
   };
 }
 const b64 = (buf) => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); };
-const unb64 = (s) => { const bin = atob(s); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u.buffer; };
 
 async function openLibrary() {
   const b = modal(`<h2>LIBRARY</h2><p class="note">Models and IRs are stored in this browser (IndexedDB). Nothing is uploaded anywhere. <span id="libUse"></span></p>
