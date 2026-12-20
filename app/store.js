@@ -30,6 +30,22 @@ export async function hashBytes(buf) {
 }
 
 export const Library = {
+  // Save the complete import in a single transaction, preserving existing local metadata.
+  async addMissing(items) {
+    if (!items.length) return;
+    await tx([STORE, META], 'readwrite', (t) => {
+      const files = t.objectStore(STORE), meta = t.objectStore(META);
+      for (const item of items) {
+        const found = files.getKey(item.id);
+        found.onsuccess = () => {
+          if (found.result !== undefined) return;
+          const { bytes, ...fields } = item;
+          files.add(item);
+          meta.put({ ...fields, size: bytes.byteLength });
+        };
+      }
+    });
+  },
   async put(item) {
     const { bytes, ...m } = item;
     try { await tx([STORE, META], 'readwrite', (t) => { t.objectStore(STORE).put(item); t.objectStore(META).put({ ...m, size: bytes?.byteLength || 0 }); }); return true; }
