@@ -52,6 +52,7 @@ jobs:
       - name: Install test tools
         run: |
           npm ci
+          npm audit --audit-level=high
           npx playwright install --with-deps chromium
 
       - name: Fidelity — wasm vs native core, every example model
@@ -95,6 +96,8 @@ jobs:
         with:
           name: profondo-app
           path: app/
+      - name: Install the locked deployment tool without package scripts
+        run: npm ci --ignore-scripts
       - name: Check tested files and current main commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -116,7 +119,7 @@ jobs:
           set -euo pipefail
           : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare token}"
           : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
-          npx --yes wrangler@4.162.0 deploy --tag "${GITHUB_SHA:0:12}" \
+          ./node_modules/.bin/wrangler deploy --tag "${GITHUB_SHA:0:12}" \
             --message "main $GITHUB_SHA / Actions $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
           version=$(jq -ers '[.[] | select(.type == "deploy" and .worker_name == "profondo")] | last | .version_id | select(type == "string" and length > 0)' "$WRANGLER_OUTPUT_FILE_PATH")
           {

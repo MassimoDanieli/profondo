@@ -22,3 +22,5 @@ jobs:
           node-version: 22
           package-manager-cache: false
       - run: node scripts/release-policy.mjs --live
+      - name: Check published npm advisories against the lockfile
+        run: npm audit --audit-level=high
