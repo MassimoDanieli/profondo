@@ -19,15 +19,15 @@ jobs:
   build-test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-node@v7
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:
           node-version: 22
           cache: npm
 
       - name: Cache engine dependencies (wasi-sdk, NAM core, Eigen)
-        uses: actions/cache@v6
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: |
             .deps/wasi-sdk
@@ -56,34 +56,58 @@ jobs:
         run: npm run test:e2e
 
       - name: Upload site
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: profondo-app
           path: app/
+          if-no-files-found: error
+          overwrite: true
 
   deploy:
     needs: build-test
     if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    env:
-      CF_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 22
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: profondo-app
           path: app/
-      - name: Deploy to Cloudflare Workers
-        if: env.CF_TOKEN != ''
-        uses: cloudflare/wrangler-action@v4
-        with:
-          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: deploy
-          wranglerVersion: '4'
-      - name: Cloudflare not configured
-        if: env.CF_TOKEN == ''
-        run: echo "::notice::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets to enable deploys."
+      - name: Check tested files and current main commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -s app/nam.wasm
+          test -s app/index.html
+          head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [ "$head" != "$GITHUB_SHA" ]; then
+            echo "::error::main has advanced. Skipping this outdated release."
+            exit 1
+          fi
+      - name: Deploy the tested site and record the Cloudflare version
+        shell: bash
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_OUTPUT_FILE_PATH: ${{ runner.temp }}/wrangler-output.jsonl
+        run: |
+          set -euo pipefail
+          : "${CLOUDFLARE_API_TOKEN:?Missing Cloudflare token}"
+          : "${CLOUDFLARE_ACCOUNT_ID:?Missing Cloudflare account ID}"
+          npx --yes wrangler@4.162.0 deploy --tag "${GITHUB_SHA:0:12}" \
+            --message "main $GITHUB_SHA / Actions $GITHUB_RUN_ID.$GITHUB_RUN_ATTEMPT"
+          version=$(jq -ers '[.[] | select(.type == "deploy" and .worker_name == "profondo")] | last | .version_id | select(type == "string" and length > 0)' "$WRANGLER_OUTPUT_FILE_PATH")
+          {
+            echo '### Profondo'
+            echo "Fidelity and end-to-end tests passed for [$GITHUB_SHA]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/commit/$GITHUB_SHA)."
+            echo "Cloudflare Worker version: $version"
+          } >> "$GITHUB_STEP_SUMMARY"
 
   release:
     needs: build-test
@@ -92,8 +116,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           name: profondo-app
           path: app/
@@ -103,7 +127,7 @@ jobs:
           cp -r app README.md LICENSE THIRD_PARTY.md "Avvia Profondo (Mac).command" "Start Profondo (Windows).bat" start-linux.sh dist/Profondo/
           chmod +x "dist/Profondo/Avvia Profondo (Mac).command" dist/Profondo/start-linux.sh
           cd dist && zip -qr "Profondo-${GITHUB_REF_NAME}.zip" Profondo
-      - uses: softprops/action-gh-release@v3
+      - uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3
         with:
           files: dist/Profondo-*.zip
           generate_release_notes: true
