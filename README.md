@@ -17,7 +17,7 @@ Audio input requires `https://` or `http://localhost`, so don't open `index.html
 - **Mac**: double-click `Avvia Profondo (Mac).command` (first time: right-click → Open). Uses the built-in python3.
 - **Windows**: double-click `Start Profondo (Windows).bat` (needs Python or Node).
 - **Linux**: `./start-linux.sh`
-- **Online**: `npx wrangler deploy` (Cloudflare, see `wrangler.jsonc`) or upload the `app/` folder to any static host (Cloudflare Pages, GitHub Pages, Netlify).
+- **Online**: the production Worker is published from `main` by GitHub Actions. See the CI section below.
 
 Best in **Chrome or Edge** (Web MIDI + output-device selection). Firefox works incl. MIDI; Safari runs the audio but has no Web MIDI.
 
@@ -68,9 +68,20 @@ npm start            # http://localhost:8765
 | `wasm/` | C ABI around the NAM core (`nam_wasm.cpp`), single-thread shims, build + dependency scripts |
 | `tests/` | `fidelity.mjs` + `native-ref.cpp`, `e2e.mjs` (headless Chromium, fake audio input) |
 
-**CI** (`.github/workflows/ci.yml`): every push and PR rebuilds `nam.wasm` from source, runs both test suites,
-and on `main` deploys `app/` to Cloudflare Workers. Add the repository secrets `CLOUDFLARE_API_TOKEN`
-(template "Edit Cloudflare Workers") and `CLOUDFLARE_ACCOUNT_ID`. Tagging `v*` publishes a release zip with the launchers.
+### GitHub Actions and Cloudflare
+
+Pull requests build `nam.wasm` and run the fidelity and browser suites. Download
+the `profondo-app` artifact to try the tested site locally. PRs cannot run
+the production job. A push to `main` or a manual run on its latest commit
+deploys the tested artifact after both suites pass. A missing Cloudflare
+token or account ID fails the deploy step. Set the repository secrets
+`CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in GitHub Actions.
+
+To validate packaging locally, run `npm run check:deploy`. It does not upload files.
+Check the deploy job summary for the source commit and Worker version ID.
+The Cloudflare version message includes the commit, run ID and attempt.
+Compare the ID with the active version in Workers before any rollback.
+Tags matching `v*` publish a release archive with launchers and skip production.
 
 ## License
 
