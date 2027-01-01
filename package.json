@@ -15,7 +15,7 @@
     "test": "node --test tests/imports.test.mjs && npm run test:fidelity && npm run test:e2e"
   },
   "devDependencies": {
-    "playwright": "1.65.1",
-    "wrangler": "4.176.0"
+    "playwright": "1.66.1",
+    "wrangler": "4.177.0"
   }
 }
